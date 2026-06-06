@@ -1295,13 +1295,14 @@ func (m *Manager) Execute(ctx context.Context, providers []string, req cliproxye
 	_, maxRetryCredentials, maxWait := m.retrySettings()
 
 	var lastErr error
+	var failedAuthID string
 	for attempt := 0; ; attempt++ {
-		resp, errExec := m.executeMixedOnce(ctx, normalized, req, opts, maxRetryCredentials)
+		resp, errExec := m.executeMixedOnce(ctx, normalized, req, opts, maxRetryCredentials, &failedAuthID)
 		if errExec == nil {
 			return resp, nil
 		}
 		lastErr = errExec
-		wait, shouldRetry := m.shouldRetryAfterError(errExec, attempt, normalized, req.Model, maxWait)
+		wait, shouldRetry := m.shouldRetryAfterError(errExec, attempt, normalized, req.Model, maxWait, failedAuthID)
 		if !shouldRetry {
 			break
 		}
@@ -1330,13 +1331,14 @@ func (m *Manager) ExecuteCount(ctx context.Context, providers []string, req clip
 	_, maxRetryCredentials, maxWait := m.retrySettings()
 
 	var lastErr error
+	var failedAuthID string
 	for attempt := 0; ; attempt++ {
-		resp, errExec := m.executeCountMixedOnce(ctx, normalized, req, opts, maxRetryCredentials)
+		resp, errExec := m.executeCountMixedOnce(ctx, normalized, req, opts, maxRetryCredentials, &failedAuthID)
 		if errExec == nil {
 			return resp, nil
 		}
 		lastErr = errExec
-		wait, shouldRetry := m.shouldRetryAfterError(errExec, attempt, normalized, req.Model, maxWait)
+		wait, shouldRetry := m.shouldRetryAfterError(errExec, attempt, normalized, req.Model, maxWait, failedAuthID)
 		if !shouldRetry {
 			break
 		}
@@ -1361,13 +1363,14 @@ func (m *Manager) ExecuteStream(ctx context.Context, providers []string, req cli
 	_, maxRetryCredentials, maxWait := m.retrySettings()
 
 	var lastErr error
+	var failedAuthID string
 	for attempt := 0; ; attempt++ {
-		result, errStream := m.executeStreamMixedOnce(ctx, normalized, req, opts, maxRetryCredentials)
+		result, errStream := m.executeStreamMixedOnce(ctx, normalized, req, opts, maxRetryCredentials, &failedAuthID)
 		if errStream == nil {
 			return result, nil
 		}
 		lastErr = errStream
-		wait, shouldRetry := m.shouldRetryAfterError(errStream, attempt, normalized, req.Model, maxWait)
+		wait, shouldRetry := m.shouldRetryAfterError(errStream, attempt, normalized, req.Model, maxWait, failedAuthID)
 		if !shouldRetry {
 			break
 		}
@@ -1390,7 +1393,7 @@ func (m *Manager) ExecuteStream(ctx context.Context, providers []string, req cli
 	return nil, &Error{Code: "auth_not_found", Message: "no auth available"}
 }
 
-func (m *Manager) executeMixedOnce(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, maxRetryCredentials int) (cliproxyexecutor.Response, error) {
+func (m *Manager) executeMixedOnce(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, maxRetryCredentials int, failedAuthID *string) (cliproxyexecutor.Response, error) {
 	if len(providers) == 0 {
 		return cliproxyexecutor.Response{}, &Error{Code: "provider_not_found", Message: "no provider supplied"}
 	}
@@ -1445,6 +1448,9 @@ func (m *Manager) executeMixedOnce(ctx context.Context, providers []string, req 
 				result.Error.HTTPStatus = se.StatusCode()
 			}
 			m.MarkResult(execCtx, result)
+			if failedAuthID != nil {
+				*failedAuthID = auth.ID
+			}
 			lastErr = errPrepare
 			continue
 		}
@@ -1480,6 +1486,9 @@ func (m *Manager) executeMixedOnce(ctx context.Context, providers []string, req 
 			if isRequestInvalidError(authErr) {
 				return cliproxyexecutor.Response{}, authErr
 			}
+			if failedAuthID != nil {
+				*failedAuthID = auth.ID
+			}
 			lastErr = authErr
 			if homeMode {
 				homeAuthCount++
@@ -1489,7 +1498,7 @@ func (m *Manager) executeMixedOnce(ctx context.Context, providers []string, req 
 	}
 }
 
-func (m *Manager) executeCountMixedOnce(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, maxRetryCredentials int) (cliproxyexecutor.Response, error) {
+func (m *Manager) executeCountMixedOnce(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, maxRetryCredentials int, failedAuthID *string) (cliproxyexecutor.Response, error) {
 	if len(providers) == 0 {
 		return cliproxyexecutor.Response{}, &Error{Code: "provider_not_found", Message: "no provider supplied"}
 	}
@@ -1544,6 +1553,9 @@ func (m *Manager) executeCountMixedOnce(ctx context.Context, providers []string,
 				result.Error.HTTPStatus = se.StatusCode()
 			}
 			m.MarkResult(execCtx, result)
+			if failedAuthID != nil {
+				*failedAuthID = auth.ID
+			}
 			lastErr = errPrepare
 			continue
 		}
@@ -1579,6 +1591,9 @@ func (m *Manager) executeCountMixedOnce(ctx context.Context, providers []string,
 			if isRequestInvalidError(authErr) {
 				return cliproxyexecutor.Response{}, authErr
 			}
+			if failedAuthID != nil {
+				*failedAuthID = auth.ID
+			}
 			lastErr = authErr
 			if homeMode {
 				homeAuthCount++
@@ -1588,7 +1603,7 @@ func (m *Manager) executeCountMixedOnce(ctx context.Context, providers []string,
 	}
 }
 
-func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, maxRetryCredentials int) (*cliproxyexecutor.StreamResult, error) {
+func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, maxRetryCredentials int, failedAuthID *string) (*cliproxyexecutor.StreamResult, error) {
 	if len(providers) == 0 {
 		return nil, &Error{Code: "provider_not_found", Message: "no provider supplied"}
 	}
@@ -1641,6 +1656,9 @@ func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string
 				result.Error.HTTPStatus = se.StatusCode()
 			}
 			m.MarkResult(execCtx, result)
+			if failedAuthID != nil {
+				*failedAuthID = auth.ID
+			}
 			lastErr = errPrepare
 			continue
 		}
@@ -1652,6 +1670,9 @@ func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string
 			}
 			if isRequestInvalidError(errStream) {
 				return nil, errStream
+			}
+			if failedAuthID != nil {
+				*failedAuthID = auth.ID
 			}
 			lastErr = errStream
 			if homeMode {
@@ -2305,11 +2326,47 @@ func (m *Manager) retryAllowed(attempt int, providers []string) bool {
 	return false
 }
 
-func (m *Manager) shouldRetryAfterError(err error, attempt int, providers []string, model string, maxWait time.Duration) (time.Duration, bool) {
-	if err == nil {
-		return 0, false
+// eofRetryAllowed decides whether a statusless "unexpected EOF" may be retried.
+// It honors the auth-file scoped request_retry override of the credential that
+// actually failed (failedAuthID) so a credential that disabled retries is not
+// retried just because another credential for the provider still allows it.
+// When the failing auth is unknown it falls back to the provider-wide check.
+func (m *Manager) eofRetryAllowed(attempt int, providers []string, failedAuthID string) bool {
+	if allowed, known := m.authRetryAllowed(attempt, failedAuthID); known {
+		return allowed
 	}
-	if maxWait <= 0 {
+	return m.retryAllowed(attempt, providers)
+}
+
+// authRetryAllowed reports whether the specific auth permits another attempt,
+// honoring its auth-file scoped request_retry override. The second return value
+// is false when the auth is unknown (empty ID or not registered).
+func (m *Manager) authRetryAllowed(attempt int, authID string) (bool, bool) {
+	if m == nil || attempt < 0 {
+		return false, false
+	}
+	authID = strings.TrimSpace(authID)
+	if authID == "" {
+		return false, false
+	}
+	m.mu.RLock()
+	auth := m.auths[authID]
+	m.mu.RUnlock()
+	if auth == nil {
+		return false, false
+	}
+	effectiveRetry := int(m.requestRetry.Load())
+	if override, ok := auth.RequestRetryOverride(); ok {
+		effectiveRetry = override
+	}
+	if effectiveRetry < 0 {
+		effectiveRetry = 0
+	}
+	return attempt < effectiveRetry, true
+}
+
+func (m *Manager) shouldRetryAfterError(err error, attempt int, providers []string, model string, maxWait time.Duration, failedAuthID string) (time.Duration, bool) {
+	if err == nil {
 		return 0, false
 	}
 	status := statusCodeFromError(err)
@@ -2317,6 +2374,31 @@ func (m *Manager) shouldRetryAfterError(err error, attempt int, providers []stri
 		return 0, false
 	}
 	if isRequestInvalidError(err) {
+		return 0, false
+	}
+	// Treat transient, statusless upstream stream interruptions (e.g.
+	// "unexpected EOF") like a normal retryable API error instead of surfacing
+	// them to the client. These carry no HTTP status, so they would otherwise
+	// fall through the 429-only retry path below and abort the request. The
+	// status==0 guard is important: a status-bearing error (e.g. a 5xx whose
+	// body merely contains "unexpected EOF") has already had a cooldown applied
+	// by MarkResult, so it must fall through to the cooldown-aware path below
+	// rather than force an immediate retry that selection would reject with a
+	// model-cooldown error. eofRetryAllowed also honors the failed credential's
+	// auth-file scoped request_retry override.
+	//
+	// This is intentionally checked before the maxWait gate below: an EOF retry
+	// is immediate (wait=0) and needs no cooldown budget, so it must remain
+	// gated by the retry count alone and stay available even when
+	// max-retry-interval is 0 (which only caps how long we wait on cooled-down
+	// credentials).
+	if status == 0 && isUnexpectedEOFError(err) {
+		if !m.eofRetryAllowed(attempt, providers, failedAuthID) {
+			return 0, false
+		}
+		return 0, true
+	}
+	if maxWait <= 0 {
 		return 0, false
 	}
 	wait, found := m.closestCooldownWait(providers, model, attempt)
@@ -2703,6 +2785,20 @@ func errorString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// isUnexpectedEOFError reports whether err represents an "unexpected EOF"
+// surfaced when an upstream connection or stream is cut off mid-response.
+// These are transient connection failures rather than genuine API errors, so
+// callers should retry them instead of returning them to the client.
+func isUnexpectedEOFError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "unexpected eof")
 }
 
 func statusCodeFromError(err error) int {
